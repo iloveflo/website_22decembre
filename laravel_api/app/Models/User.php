@@ -30,6 +30,7 @@ class User extends Authenticatable
         'facebook_id',
         'email_verified_at',
         'remember_token',
+        'status',
     ];
 
     /**

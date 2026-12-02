@@ -208,6 +208,19 @@ router.beforeEach(async (to, from, next) => {
     return next('/login')
   }
 
+  // Phân quyền theo vai trò: Staff không truy cập người dùng/thống kê/khuyến mãi.
+  if (to.path.startsWith('/admin')) {
+    const role = localStorage.getItem('user_role')
+    const superAdminOnlyPaths = [
+      '/admin/quan-ly-nguoi-dung',
+      '/admin/thong-ke-bao-cao',
+      '/admin/quan-ly-khuyen-mai'
+    ]
+    if (superAdminOnlyPaths.includes(to.path) && role !== 'admin') {
+      return next('/admin')
+    }
+  }
+
   // Phân quyền cho quản lý danh mục (Cho phép cả Admin và Staff)
   if (to.path === '/admin/quan-ly-danh-muc') {
     const role = localStorage.getItem('user_role')

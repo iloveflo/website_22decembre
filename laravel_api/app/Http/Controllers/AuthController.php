@@ -29,12 +29,18 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         // 1. Validate dữ liệu đầu vào
+        $captchaDisabled = filter_var(config('captcha.disable'), FILTER_VALIDATE_BOOLEAN);
+        $keyRule = $captchaDisabled ? 'nullable|string' : 'required|string';
+        $captchaRule = $captchaDisabled
+            ? 'required|string'
+            : 'required|captcha_api:' . $request->key . ',default';
+
         $request->validate([
             'email'      => 'required|email',
             'password'   => 'required|string',
             'rememberMe' => 'sometimes|boolean',
-            'key'        => 'required|string',
-            'captcha'    => 'required|captcha_api:' . $request->key . ',default',
+            'key'        => $keyRule,
+            'captcha'    => $captchaRule,
         ], [
             'captcha.required'    => 'Vui lòng nhập mã xác nhận.',
             'captcha.captcha_api' => 'Mã xác nhận không chính xác.',
@@ -52,6 +58,14 @@ class AuthController extends Controller
             return response()->json([
                 'message' => 'Tài khoản của bạn đã bị vô hiệu hóa hoặc xóa bởi Quản trị viên.',
                 'code' => 'ACCOUNT_DELETED'
+            ], 403);
+        }
+
+        // Kiểm tra trạng thái tài khoản.
+        if (in_array($user->status ?? 'active', ['inactive', 'banned'], true)) {
+            return response()->json([
+                'message' => 'Tài khoản của bạn đã bị khóa.',
+                'code' => 'ACCOUNT_INACTIVE'
             ], 403);
         }
 

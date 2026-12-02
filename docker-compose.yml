@@ -24,6 +24,7 @@ services:
       FRONTEND_URL: "http://localhost:8000"
       SESSION_DRIVER: file
       CACHE_STORE: file
+      CAPTCHA_DISABLE: "true"
 
   # 2. Container Database
   db:

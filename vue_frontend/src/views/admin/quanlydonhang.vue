@@ -217,7 +217,7 @@
               <div class="modal-section-title">🔄 Cập Nhật Trạng Thái</div>
               
               <label class="block text-xs font-bold text-gray-500 mb-1 uppercase">Trạng thái đơn hàng</label>
-              <select v-model="selectedOrder.order_status" class="modal-select mb-3" :disabled="isUpdatingStatus">
+              <select v-model="selectedOrder.order_status" class="modal-select mb-3" :disabled="isUpdatingStatus || selectedOrder.order_status === 'completed'">
                 <option value="pending">Chờ xác nhận</option>
                 <option value="confirmed">Đã xác nhận</option>
                 <option value="shipping">Đang giao hàng</option>

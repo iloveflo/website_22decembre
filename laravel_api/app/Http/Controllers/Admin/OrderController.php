@@ -88,6 +88,13 @@ class OrderController extends Controller
             return response()->json(['message' => 'Dữ liệu không thay đổi']);
         }
 
+        // Không cho phép thay đổi trạng thái của đơn đã hoàn thành.
+        if ($oldStatus === 'completed' && $newStatus !== 'completed') {
+            return response()->json([
+                'message' => 'Không thể thay đổi trạng thái của đơn hàng đã hoàn thành.'
+            ], 422);
+        }
+
         // Cập nhật trạng thái mới
         $order->order_status = $newStatus;
         $order->payment_status = $newPaymentStatus;

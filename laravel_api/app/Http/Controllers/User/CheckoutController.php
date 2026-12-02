@@ -82,9 +82,9 @@ class CheckoutController extends Controller
         $validatedData = $request->validate([
             'full_name'      => 'required|string|max:255',
             'email'          => 'required|email|max:255',
-            'phone'          => 'required|string|max:20',
+            'phone'          => ['required', 'string', 'regex:/^0\d{9}$/'],
             'address'        => 'required|string|max:500',
-            'payment_method' => 'required|in:cod,vnpay',
+            'payment_method' => 'required|in:cod',
             'items'          => 'required|array|min:1',
             'items.*.id'     => 'required|exists:products,id',
             'items.*.quantity' => 'required|integer|min:1',
@@ -95,26 +95,6 @@ class CheckoutController extends Controller
             'session_id'     => 'required|string',
             'coupon_code'    => 'nullable|string|exists:coupons,code'
         ]);
-
-        // Chống tạo đơn trùng khi người dùng bấm VNPay nhiều lần trong thời gian ngắn
-        if ($validatedData['payment_method'] === 'vnpay') {
-            $existingPendingOrder = Order::where('session_id', $validatedData['session_id'])
-                ->where('payment_method', 'vnpay')
-                ->where('payment_status', 'pending')
-                ->where('created_at', '>=', Carbon::now()->subMinutes(15))
-                ->latest('id')
-                ->first();
-
-            if ($existingPendingOrder) {
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Đơn VNPay đang chờ thanh toán, vui lòng tiếp tục thanh toán.',
-                    'payment_method' => 'vnpay',
-                    'order_code' => $existingPendingOrder->order_code,
-                    'payment_url' => $this->buildVnpayUrl($request, $existingPendingOrder, (float) $existingPendingOrder->total_amount),
-                ]);
-            }
-        }
 
         DB::beginTransaction();
         try {
@@ -127,10 +107,7 @@ class CheckoutController extends Controller
                 $user->address = $validatedData['address'] ? Crypt::encryptString($validatedData['address']) : null;
                 $user->save();
             } else {
-                // Khách vãng lai: Bắt buộc phải là VNPay
-                if ($validatedData['payment_method'] === 'cod') {
-                    throw new \Exception("Khách vãng lai bắt buộc phải thanh toán qua VNPay để hoàn tất đơn hàng.");
-                }
+                // Khách vãng lai được phép đặt hàng COD trong luồng này.
             }
 
             // 3. Xử lý Logic Lọc Dần & Trừ Kho
@@ -303,134 +280,29 @@ class CheckoutController extends Controller
                     'order_id'  => $order->id,
                 ]);
             }
-            // 5. Xóa giỏ hàng & Commit
-            // - User đã login: Xóa ngay (đơn luôn được giữ lại dù chưa thanh toán)
-            // - Khách vãng lai + COD: Không có (đã bị chặn)
-            // - Khách vãng lai + VNPay: Đợi callback thành công mới xóa
+            // 5. Xóa giỏ hàng & commit giao dịch COD
             if ($user) {
-                // User đã login: xóa giỏ theo user_id
                 CartSession::where('user_id', $user->id)->delete();
+            } elseif (!empty($request->session_id)) {
+                CartSession::where('session_id', $request->session_id)->delete();
             }
             DB::commit();
 
-            // 6. Gửi Email (Chỉ gửi ngay cho Thành viên đã login)
-            // Vì Thành viên chắc chắn được giữ đơn (Pending), còn Khách vãng lai (VNPay) phải đợi thành công.
-            if ($user) {
-                $this->sendOrderConfirmationMail($order);
-            }
+            // 6. Gửi email xác nhận đơn COD
+            $this->sendOrderConfirmationMail($order);
 
-            // 7. Response 
-            if ($validatedData['payment_method'] === 'cod') {
-                return response()->json([
-                    'success' => true,
-                    'type' => 'cod',
-                    'message' => 'Đặt hàng thành công!',
-                    'order_code' => $orderCode
-                ]);
-            }
-
-            // --- XỬ LÝ THANH TOÁN VNPAY ---
-            if ($validatedData['payment_method'] === 'vnpay') {
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Tạo link thanh toán thành công',
-                    'payment_method' => 'vnpay',
-                    'order_code' => $orderCode,
-                    'payment_url' => $this->buildVnpayUrl($request, $order, (float) $totalAmount),
-                ]);
-            }
+            // 7. Response COD
+            return response()->json([
+                'success' => true,
+                'type' => 'cod',
+                'message' => 'Đặt hàng thành công!',
+                'order_code' => $orderCode
+            ]);
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json(['success' => false, 'message' => 'Lỗi: ' . $e->getMessage()], 500);
         }
     }
-
-
-    public function vnpayCallback(Request $request)
-    {
-        $inputData = $request->all();
-        $orderCode = $inputData['vnp_TxnRef'] ?? null;
-        
-        // 1. Kiểm tra chữ ký
-        $verify = $this->verifyVnpaySignature($inputData);
-        $isValidSignature = $verify['is_valid'];
-        
-        // 2. Các biến trạng thái
-        $responseCode = (string) ($inputData['vnp_ResponseCode'] ?? '');
-        $transactionStatus = (string) ($inputData['vnp_TransactionStatus'] ?? '');
-        $isSuccess = $responseCode === '00' && ($transactionStatus === '' || $transactionStatus === '00');
-
-        // 3. Tìm đơn hàng qua bảng Payments (Vì vnp_TxnRef giờ là transaction_id duy nhất)
-        $paymentRecord = Payment::where('transaction_id', $orderCode)->first();
-        $order = $paymentRecord ? $paymentRecord->order : null;
-
-        // [SỬA LỖI QUAN TRỌNG] Lấy URL frontend từ biến môi trường
-        // Tránh lỗi trình duyệt Nginx đánh rơi port (vd: redirect về http://localhost thay vì localhost:8000)
-        $baseUrl = rtrim(env('FRONTEND_URL', config('app.url')), '/');
-
-        $realOrderCode = $order ? $order->order_code : $orderCode;
-        $finalStatus = ($isValidSignature && $isSuccess) ? 'success' : 'failed';
-        
-        // Nếu là khách vãng lai thất bại, ta gửi thêm flag để frontend báo quay lại giỏ hàng
-        if (!$isSuccess && $order && !$order->user_id) {
-            $finalStatus = 'failed_guest';
-        }
-
-        $redirectUrl = $baseUrl . '/payment/result?order_code=' . urlencode((string) $realOrderCode)
-            . '&status=' . $finalStatus
-            . '&signature_valid=' . ($isValidSignature ? '1' : '0')
-            . '&response_code=' . urlencode($responseCode);
-
-        if ($isValidSignature && $order) {
-            // [GUARD] Nếu đơn đã chuyển sang COD rồi, bỏ qua mọi cập nhật từ VNPay callback
-            // Tránh VNPay callback ghi đè payment_status về 'failed' sau khi user đã chuyển COD
-            if ($order->payment_method === 'cod') {
-                Log::info("VNPAY Callback skipped for Order {$order->order_code}: already switched to COD.");
-                return redirect()->away($redirectUrl);
-            }
-
-            // Cập nhật record payment hiện tại
-            $paymentRecord->status = $isSuccess ? 'success' : 'failed';
-            $paymentRecord->payload = json_encode($inputData);
-            $paymentRecord->save();
-            // Log để debug nếu cần
-            Log::info("VNPAY Callback for Order: $orderCode. Status: " . ($isSuccess ? 'Success' : 'Failed'));
-            
-            // Cập nhật trạng thái nếu thành công và đơn chưa được thanh toán
-            if ($isSuccess) {
-                $this->markOrderAsPaid($order, $inputData['vnp_TransactionNo'] ?? null);
-                
-                // [THÊM MỚI] Xóa giỏ hàng sau khi thanh toán thành công
-                // Kiểm tra xóa theo user_id nếu có, không thì xóa theo session_id
-                if ($order->user_id) {
-                    CartSession::where('user_id', $order->user_id)->delete();
-                } elseif ($order->session_id) {
-                    CartSession::where('session_id', $order->session_id)->delete();
-                }
-
-                // [BỔ SUNG] Gửi mail cho khách vãng lai nếu thanh toán thành công
-                // (Vì khách vãng lai VNPay chưa được gửi mail ở bước processCheckout)
-                if (!$order->user_id) {
-                    $this->sendOrderConfirmationMail($order);
-                }
-            } elseif ($order->payment_status === 'pending') {
-                // Nếu thanh toán thất bại
-                if (!$order->user_id) {
-                    // [BẮT BUỘC CHO KHÁCH VÃNG LAI] 
-                    // Nếu khách vãng lai thanh toán thất bại -> Xóa đơn, hoàn lại kho
-                    $this->reverseStock($order);
-                    $order->delete();
-                } else {
-                    // Với User đã login, ta giữ đơn lại ở trạng thái 'failed' để họ có thể thử lại từ lịch sử đơn hàng
-                    $order->payment_status = 'failed';
-                    $order->save();
-                }
-            }
-        }
-
-        return redirect()->away($redirectUrl);
-    }
-
 
 
     /**

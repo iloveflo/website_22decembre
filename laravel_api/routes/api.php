@@ -122,16 +122,10 @@ Route::prefix('cart')->group(function () {
 
 Route::get('/checkout/info', [CheckoutController::class, 'getCheckoutInfo']);
 Route::post('/checkout/process', [CheckoutController::class, 'processCheckout']);
-Route::post('/checkout/change-to-cod', [CheckoutController::class, 'changePaymentToCod']);
-Route::post('/checkout/retry-vnpay', [CheckoutController::class, 'retryVnpay']);
 
 // Đánh giá (Controller nên check xem user đã mua hàng chưa)
 Route::get('/orders/{order_code}/review-info', [OrderController::class, 'getReviewInfo']);
 Route::post('/reviews', [OrderController::class, 'storeReviews']);
-
-// Thanh toán (VNPAY callback)
-Route::get('/payment/vnpay-callback', [CheckoutController::class, 'vnpayCallback']);
-Route::get('/payment/vnpay-result', [CheckoutController::class, 'getVnpayResult']);
 
 
 

@@ -320,4 +320,26 @@ class UserController extends Controller
         $user->restore(); // khôi phục
         return response()->json(['message' => 'Khôi phục user thành công', 'user' => $user]);
     }
+
+    // 6. Thay đổi trạng thái tài khoản
+    public function changeStatus(Request $request, $id)
+    {
+        $request->validate([
+            'status' => 'required|in:active,inactive,banned'
+        ]);
+
+        $user = User::findOrFail($id);
+
+        if ($user->email === 'admin@example.com') {
+            return response()->json(['message' => 'Không thể khóa tài khoản super-admin'], 403);
+        }
+
+        $user->status = $request->status;
+        $user->save();
+
+        return response()->json([
+            'message' => 'Cập nhật trạng thái tài khoản thành công',
+            'status' => $user->status
+        ]);
+    }
 }

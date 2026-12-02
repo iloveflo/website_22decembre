@@ -181,13 +181,8 @@
 
               <div class="form-group">
                 <label>Phương thức thanh toán:</label>
-                <select v-model="form.payment_method">
-                  <option v-if="isLoggedIn" value="cod">Thanh toán khi nhận hàng (COD)</option>
-                  <option value="vnpay">Thanh toán VNPAY</option>
-                </select>
-                <p v-if="!isLoggedIn" class="payment-hint">
-                  * Khách vãng lai bắt buộc thanh toán qua VNPay để xác nhận đơn hàng.
-                </p>
+                <input v-model="form.payment_method" type="hidden" value="cod">
+                <div class="cod-payment-label">Thanh toán khi nhận hàng (COD)</div>
               </div>
 
               <div class="form-group">
@@ -576,7 +571,7 @@ const handleCheckoutClick = async () => {
       form.value.payment_method = 'cod'; // Mặc định COD cho User
     } else {
       isLoggedIn.value = false;
-      form.value.payment_method = 'vnpay'; // Bắt buộc VNPay cho Khách
+      form.value.payment_method = 'cod';
     }
     showCheckoutForm.value = true;
   } catch (error) {
@@ -629,25 +624,11 @@ const submitOrder = async () => {
     const response = await axios.post('/checkout/process', payload, { headers: getHeaders() });
 
     if (response.data.success) {
-      
-      // --- [SỬA ĐỔI 2]: Xử lý Logic SePay / COD ---
-      
-     if (form.value.payment_method === 'vnpay' && response.data.payment_url) {
-        // Redirect sang trang VNPAY Sandbox
-        window.location.href = response.data.payment_url;
-        return;
-      }
-      
-      // Nếu là COD hoặc thành công bình thường
       showNotification('Đặt hàng thành công!');
       showCheckoutForm.value = false;
-      
-      // Reset giỏ hàng (CHỈ dành cho COD, VNPay sẽ đợi callback)
-      if (form.value.payment_method === 'cod') {
-        cartItems.value = [];
-        summary.value = { total_items: 0, total_price: 0 };
-        window.dispatchEvent(new Event('cart-updated'));
-      }
+      cartItems.value = [];
+      summary.value = { total_items: 0, total_price: 0 };
+      window.dispatchEvent(new Event('cart-updated'));
     }
 
   } catch (error) {
