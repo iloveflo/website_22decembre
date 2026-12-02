@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Playwright reports & test artifacts
+test-results/
+playwright-report/
+playwright-report.zip
+blob-report/
+playwright/.cache/
+
+# Auth & session cache
+.auth-cache.json
+playwright/.auth/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Logs & tool caches
+*.log
+.eslintcache
+
+# OS files
+.DS_Store
+Thumbs.db

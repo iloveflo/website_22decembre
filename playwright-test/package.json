@@ -1,0 +1,30 @@
+{
+  "name": "playwright-test",
+  "version": "1.0.0",
+  "description": "Bộ kịch bản kiểm thử tự động cho hệ thống website thương mại điện tử 22.Décembre",
+  "main": "index.js",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "test:report": "playwright show-report",
+    "lint": "eslint ."
+  },
+  "keywords": [
+    "playwright",
+    "testing",
+    "qa",
+    "ecommerce",
+    "22decembre"
+  ],
+  "author": "22.Décembre QA Team",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.64.0",
+    "eslint": "^10.15.0",
+    "eslint-plugin-playwright": "^2.12.2",
+    "globals": "^17.14.0"
+  }
+}
